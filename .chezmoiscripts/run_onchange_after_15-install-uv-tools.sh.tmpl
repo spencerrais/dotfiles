@@ -1,3 +1,4 @@
+{{ if not (get . "omarchy") -}}
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -27,3 +28,4 @@ uv_tools=(
 for tool in "${uv_tools[@]}"; do
   uv tool install "$tool"
 done
+{{ end -}}

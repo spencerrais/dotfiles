@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-{{ if and (eq .chezmoi.os "linux") (eq .chezmoi.osRelease.id "arch") -}}
+{{ if get . "omarchy" -}}
+packages=(
+  chezmoi
+  atuin
+  bash-preexec
+)
+
+omarchy pkg add "${packages[@]}"
+
+if ! pacman -Qi 1password >/dev/null 2>&1; then
+  omarchy install service 1password
+fi
+{{ else if and (eq .chezmoi.os "linux") (eq .chezmoi.osRelease.id "arch") -}}
 packages=(
   chezmoi
   git

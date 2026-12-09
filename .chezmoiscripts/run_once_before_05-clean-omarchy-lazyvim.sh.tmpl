@@ -1,0 +1,14 @@
+{{ if get . "omarchy" -}}
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Back up Omarchy's starter LazyVim directory once before applying the personal init.lua.
+if [[ -f "$HOME/.config/nvim/lazyvim.json" ]]; then
+  backup="$HOME/.config/nvim.omarchy.bak"
+  if [[ -e "$backup" ]]; then
+    backup="${backup}.$(date +%s)"
+  fi
+  echo "Moving Omarchy's starter LazyVim config to $backup"
+  mv "$HOME/.config/nvim" "$backup"
+fi
+{{ end -}}

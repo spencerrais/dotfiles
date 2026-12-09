@@ -1,0 +1,26 @@
+# Personal bash customizations layered on top of Omarchy's default bash rc.
+
+export MANPAGER="nvim +Man!"
+export EDITOR=nvim
+
+alias vi='nvim'
+alias vim='nvim'
+alias ll='ls -a'
+alias gs='git status'
+alias gcb='git checkout -b'
+alias grep='grep --color=auto'
+
+nvim() {
+  if [ $# -eq 0 ]; then
+    command nvim .
+  else
+    command nvim "$@"
+  fi
+}
+
+if command -v atuin >/dev/null 2>&1; then
+  if [[ -r /usr/share/bash-preexec/bash-preexec.sh ]]; then
+    source /usr/share/bash-preexec/bash-preexec.sh
+  fi
+  eval "$(atuin init bash)"
+fi

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-{{ if and (eq .chezmoi.os "linux") (eq .chezmoi.osRelease.id "arch") -}}
+{{ if get . "omarchy" -}}
+omarchy pkg add chezmoi
+{{ else if and (eq .chezmoi.os "linux") (eq .chezmoi.osRelease.id "arch") -}}
 sudo pacman -Syu --needed --noconfirm git base-devel mise chezmoi
 
 if ! command -v paru >/dev/null 2>&1; then

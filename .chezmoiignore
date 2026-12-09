@@ -1,5 +1,15 @@
 README.md
 LICENSE
 {{ if eq .chezmoi.os "darwin" }}
-.config/paru/paru.conf
+.config/paru
+.config/paru/**
+{{ end }}
+{{ if get . "omarchy" }}
+.config/alacritty
+.config/alacritty/**
+.config/paru
+.config/paru/**
+.zshrc
+{{ else }}
+.bashrc.personal
 {{ end }}
