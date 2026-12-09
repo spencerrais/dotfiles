@@ -1,6 +1,6 @@
 set-option -g status-position top
 
-# set mouse mode on so that alacritty history can be scrolled
+# set mouse mode on so that terminal history can be scrolled
 set -g mouse on
 
 # Smart pane switching with awareness of Vim splits
@@ -23,21 +23,23 @@ bind-key -T copy-mode-vi 'C-k' select-pane -U
 bind-key -T copy-mode-vi 'C-l' select-pane -R
 bind-key -T copy-mode-vi 'C-\' select-pane -l
 
-# tmux-sensible
-# Address vim mode switching delay (http://superuser.com/a/252717/65504)
+# tmux-sensible & modern terminal plumbing
 set -s escape-time 0
-
-# Increase scrollback buffer size from 2000 to 50000 lines
 set -g history-limit 50000
-
-# Increase tmux messages display duration from 750ms to 4s
 set -g display-time 4000
-
-# Refresh 'status-left' and 'status-right' more often, from every 15s to 5s
 set -g status-interval 5
-# Upgrade $TERM
-set -g default-terminal "screen-256color"
-set -sa terminal-overrides ',alacritty:rgb'
+set -g default-terminal "tmux-256color"
+set -ag terminal-overrides ",*:RGB"
+set -g set-clipboard on
+set -g allow-passthrough on
+set -as terminal-features ",*:clipboard"
+set -g extended-keys on
+set -g extended-keys-format csi-u
+set -g detach-on-destroy off
+set -g renumber-windows on
+set -g set-titles on
+set -g set-titles-string '#h:#W'
+
 # Emacs key bindings in tmux command prompt (prefix + :) are better than
 # vi keys, even for vim users
 set -g status-keys emacs
@@ -52,8 +54,8 @@ setw -g aggressive-resize on
 bind C-p previous-window
 bind C-n next-window
 
-# Source .tmux.conf as suggested in `man tmux`
-bind R source-file ~/.tmux.conf \; display-message "Config reloaded"
+# Reload tmux config
+bind R source-file ~/.config/tmux/tmux.conf \; display-message "Config reloaded"
 
 # If prefix is 'C-b'
 bind C-b send-prefix
@@ -63,11 +65,19 @@ bind b last-window
 bind-key -n C-u copy-mode \; send-keys -X halfpage-up
 bind-key -n C-d copy-mode \; send-keys -X halfpage-down
 
-# --- Status bar sizing ---
+# Status bar & ANSI theme (adapts automatically to terminal / Omarchy themes)
 set -g status-left-length 80
 set -g status-right-length 80
-
-# --- Show full session name on the left ---
-# #S = session name
-set -g status-left "[#S] "
+set -g window-status-separator ""
+set -g status-style "bg=default,fg=default"
+set -g status-left "#[fg=black,bg=blue,bold] #S #[bg=default] "
+set -g status-right "#[fg=blue]#{?pane_in_mode,COPY ,}#{?client_prefix,PREFIX ,}#{?window_zoomed_flag,ZOOM ,}#[fg=brightblack]#h "
+set -g window-status-format "#[fg=brightblack] #I:#W "
+set -g window-status-current-format "#[fg=blue,bold] #I:#W "
+set -g pane-border-style "fg=brightblack"
+set -g pane-active-border-style "fg=blue"
+set -g message-style "bg=default,fg=blue"
+set -g message-command-style "bg=default,fg=blue"
+set -g mode-style "bg=blue,fg=black"
+setw -g clock-mode-colour blue
 {{/* vim: set filetype=tmux: */}}
