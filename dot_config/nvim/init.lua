@@ -161,6 +161,10 @@ local function apply_omarchy_theme()
   end
   _G.__omarchy_theme_digest = digest
 
+  -- Disable aether.nvim's built-in LazyVim hotreload watcher (it tries to run
+  -- `colorscheme <name>` from Omarchy's neovim.lua, which expects lazy plugins).
+  package.loaded["aether.hotreload"] = { setup = function() end }
+
   local aether = require("aether")
   aether.setup({
     transparent = true,
