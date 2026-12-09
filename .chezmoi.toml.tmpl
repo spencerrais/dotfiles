@@ -1,6 +1,8 @@
-{{ $name := promptString "git user name:" -}}
-{{ $email := promptString "git email address:" -}}
+{{- $name := promptStringOnce . "name" "git user name" -}}
+{{- $email := promptStringOnce . "email" "git email address" -}}
+{{- $omarchy := not (not (stat "/usr/share/omarchy")) -}}
 [data]
 	name = {{ $name | quote }}
 	email = {{ $email | quote }}
+	omarchy = {{ $omarchy }}
 {{/* vim: set filetype=toml: */}}

@@ -1,0 +1,8 @@
+{{ if get . "omarchy" -}}
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -f "$HOME/.bashrc" ]] && ! grep -Fq '.bashrc.personal' "$HOME/.bashrc"; then
+  printf '\n# Personal shell customizations (managed by chezmoi)\n[[ -r "$HOME/.bashrc.personal" ]] && source "$HOME/.bashrc.personal"\n' >> "$HOME/.bashrc"
+fi
+{{ end -}}

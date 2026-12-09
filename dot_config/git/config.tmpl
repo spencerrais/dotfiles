@@ -1,7 +1,7 @@
 [user]
 	name = {{ .name | quote }}
 	email = {{ .email | quote }}
-	signingkey = "~/.ssh/id_ed25519"
+	signingkey = "~/.ssh/id_ed25519.pub"
 [core]
 	editor = nvim
 	excludesfile = "~/.config/git/gitignore"
@@ -10,7 +10,7 @@
 	ui = auto
 [branch]
 	sort = -committerdate
-    autosetupmerge = simple
+	autosetupmerge = simple
 [tag]
 	sort = version:refname
 [push]
@@ -25,22 +25,28 @@
 	rebase = true
 [merge]
 	conflictStyle = zdiff3
+	ff = only
 [color]
 	ui = auto
 [rebase]
 	autosquash = true
 	autostash = true
 	updateRefs = true
+[rerere]
+	enabled = true
+	autoupdate = true
 [init]
-  	defaultBranch = main
-[merge]
-  	ff = only
+	defaultBranch = main
 [diff]
 	algorithm = histogram
 	colorMoved = plain
 	mnemonicPrefix = true
 	renames = true
 [alias]
+	co = checkout
+	br = branch
+	ci = commit
+	st = status
 	nah = "!git reset --hard && git clean -df"
 	undo = "reset --soft HEAD~1"
 	amend = "commit --amend --no-edit"
