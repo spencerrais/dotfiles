@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Sync git worktrees discovered via `ut list` across ~/Work into Herdr Desktop."""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HOME = Path.home()
+WORK_DIR = Path(os.environ.get("UTREE_WORK_DIR", str(HOME / "Work")))
+USER_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(HOME / ".config"))) / "utree/config.toml"
+
+ENV = os.environ.copy()
+ENV["PATH"] = ":".join(
+    [
+        str(HOME / ".local/share/mise/shims"),
+        str(HOME / ".local/bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        ENV.get("PATH", ""),
+    ]
+)
+
+
+def resolve_herdr_bin() -> str | None:
+    configured = os.environ.get("HERDR_BIN", "").strip()
+    if configured and os.access(configured, os.X_OK):
+        return configured
+    found = shutil.which("herdr-app", path=ENV["PATH"])
+    if found:
+        return found
+    for candidate in (
+        HOME / ".local/bin/herdr-app",
+        Path("/Applications/Herdr.app/Contents/MacOS/herdr-app"),
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+HERDR_BIN = resolve_herdr_bin()
+
+
+def herdr_socket_path() -> Path:
+    herdr_home = os.environ.get("HERDR_APP_HOME", "").strip()
+    if herdr_home:
+        return Path(herdr_home) / "herdr-app.sock"
+    return HOME / ".config/herdr-app/herdr-app.sock"
+
+
+def herdr_is_running() -> bool:
+    if not HERDR_BIN or not herdr_socket_path().exists():
+        return False
+    res = subprocess.run(
+        [HERDR_BIN, "status"],
+        env=ENV,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
+
+
+def list_open_herdr_folders() -> set[str]:
+    if not HERDR_BIN:
+        return set()
+    res = subprocess.run(
+        [HERDR_BIN, "ls"],
+        env=ENV,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        return set()
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        return set()
+    folders: set[str] = set()
+    for sp in data.get("spaces", []):
+        if sp.get("machine"):
+            continue
+        folder = sp.get("folder")
+        if folder:
+            folders.add(os.path.realpath(folder))
+    return folders
+
+
+def load_utree_config(project_dir: Path) -> dict:
+    cfg = {
+        "project_name": project_dir.name,
+        "argv": [],
+        "open_changes_panel": True,
+        "name_template": "auto",
+    }
+    for path in (USER_CONFIG, project_dir / ".utree/config.toml"):
+        if not path.is_file():
+            continue
+        try:
+            with path.open("rb") as f:
+                raw = tomllib.load(f)
+        except Exception:
+            continue
+        proj_name = raw.get("project", {}).get("name")
+        if isinstance(proj_name, str) and proj_name and proj_name != "auto":
+            cfg["project_name"] = proj_name
+        herdr_cfg = raw.get("herdr", {})
+        if "argv" in herdr_cfg and isinstance(herdr_cfg["argv"], list):
+            cfg["argv"] = [str(x) for x in herdr_cfg["argv"]]
+        if "open_changes_panel" in herdr_cfg and isinstance(herdr_cfg["open_changes_panel"], bool):
+            cfg["open_changes_panel"] = herdr_cfg["open_changes_panel"]
+        if "name_template" in herdr_cfg and isinstance(herdr_cfg["name_template"], str):
+            cfg["name_template"] = herdr_cfg["name_template"].strip() or "auto"
+    return cfg
+
+
+def sanitize_name(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9._-]", "-", value.strip())
+
+
+def detect_default_branch(project_dir: Path) -> str:
+    res = subprocess.run(
+        ["ut", "info"],
+        cwd=str(project_dir),
+        env=ENV,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0:
+        for line in res.stdout.splitlines():
+            if line.startswith("default branch:"):
+                val = line.split(":", 1)[1].strip()
+                if val and val != "unavailable":
+                    return val
+    return ""
+
+
+def render_space_name(cfg: dict, worktree_name: str, branch: str, default_branch: str) -> str:
+    template = cfg["name_template"]
+    project_name = cfg["project_name"]
+    if template == "auto":
+        is_default = (
+            (default_branch and (worktree_name == default_branch or branch == default_branch))
+            or (not default_branch and (worktree_name in ("main", "master") or branch in ("main", "master")))
+        )
+        if is_default:
+            raw = f"{project_name}--{worktree_name}"
+        else:
+            raw = worktree_name
+        return sanitize_name(raw)
+
+    rendered = (
+        template.replace("{project}", project_name)
+        .replace("{worktree}", worktree_name)
+        .replace("{branch}", "" if branch == "-" else branch)
+    )
+    return sanitize_name(rendered)
+
+
+def parse_ut_list(project_dir: Path) -> list[dict]:
+    res = subprocess.run(
+        ["ut", "list"],
+        cwd=str(project_dir),
+        env=ENV,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        return []
+
+    worktrees: list[dict] = []
+    section: str | None = None
+    for line in res.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "utree worktrees:":
+            section = "utree"
+            continue
+        if stripped == "other git worktrees:":
+            section = "other"
+            continue
+        if stripped.startswith("WORKTREE"):
+            continue
+
+        if section == "utree":
+            cols = re.split(r"\s{2,}", stripped)
+            if len(cols) >= 2:
+                wt_name, branch = cols[0], cols[1]
+                wt_path = project_dir / wt_name
+                if wt_path.is_dir():
+                    worktrees.append(
+                        {
+                            "kind": "utree",
+                            "project_dir": project_dir,
+                            "name": wt_name,
+                            "branch": branch,
+                            "path": str(wt_path),
+                            "realpath": os.path.realpath(wt_path),
+                        }
+                    )
+        elif section == "other":
+            cols = re.split(r"\s{2,}", stripped, maxsplit=2)
+            if len(cols) == 3:
+                wt_name, branch, wt_path_str = cols
+                wt_path = Path(wt_path_str)
+                if wt_path.is_dir():
+                    worktrees.append(
+                        {
+                            "kind": "other",
+                            "project_dir": project_dir,
+                            "name": wt_name,
+                            "branch": branch,
+                            "path": str(wt_path),
+                            "realpath": os.path.realpath(wt_path),
+                        }
+                    )
+    return worktrees
+
+
+def discover_all_worktrees() -> list[dict]:
+    if not WORK_DIR.is_dir():
+        return []
+    found: list[dict] = []
+    seen_realpaths: set[str] = set()
+    for entry in sorted(WORK_DIR.iterdir()):
+        if not (entry.is_dir() and (entry / ".utree").is_dir()):
+            continue
+        for wt in parse_ut_list(entry):
+            if wt["realpath"] in seen_realpaths:
+                continue
+            seen_realpaths.add(wt["realpath"])
+            found.append(wt)
+    return found
+
+
+def open_herdr_space_direct(wt: dict, focus: bool) -> None:
+    if not HERDR_BIN:
+        return
+    cfg = load_utree_config(wt["project_dir"])
+    default_branch = detect_default_branch(wt["project_dir"])
+    name = render_space_name(cfg, wt["name"], wt["branch"], default_branch)
+    args = [HERDR_BIN, "do", "space.new", "--name", name, "--folder", wt["path"]]
+    if cfg["argv"]:
+        args.extend(["--argv", json.dumps(cfg["argv"])])
+    if not focus:
+        args.extend(["--focus", "false"])
+    res = subprocess.run(args, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if res.returncode == 0 and cfg["open_changes_panel"]:
+        subprocess.run(
+            [HERDR_BIN, "do", "layout.select", "--stack", "panel-body", "--child", "changes"],
+            env=ENV,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [HERDR_BIN, "do", "layout.show", "--id", "panel"],
+            env=ENV,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def open_worktree(wt: dict, focus: bool, dry_run: bool) -> None:
+    if dry_run:
+        mode = "focus" if focus else "detached"
+        print(f"would open ({wt['kind']}, {mode}): {wt['name']} -> {wt['path']}")
+        return
+    if wt["kind"] == "utree" and focus:
+        subprocess.run(
+            ["ut", "open", wt["name"], "--backend", "herdr"],
+            cwd=str(wt["project_dir"]),
+            env=ENV,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    open_herdr_space_direct(wt, focus=focus)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sync ut list worktrees into Herdr Desktop.")
+    parser.add_argument(
+        "--no-focus",
+        action="store_true",
+        help="Open new spaces with --focus false.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print actions without mutating Herdr.",
+    )
+    args = parser.parse_args()
+
+    if not args.dry_run and not herdr_is_running():
+        return 0
+
+    worktrees = discover_all_worktrees()
+    open_folders = list_open_herdr_folders() if herdr_is_running() else set()
+
+    focus = not args.no_focus
+    for wt in worktrees:
+        rp = wt["realpath"]
+        if rp in open_folders:
+            continue
+        open_worktree(wt, focus=focus, dry_run=args.dry_run)
+        open_folders.add(rp)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

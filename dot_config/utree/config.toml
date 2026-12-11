@@ -1,0 +1,6 @@
+[workspace]
+backend = "auto"
+
+[herdr]
+argv = ["agy"]
+open_changes_panel = true

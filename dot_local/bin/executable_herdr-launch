@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+resolve_herdr_bin() {
+  if [[ -n "${HERDR_BIN:-}" && -x "${HERDR_BIN}" ]]; then
+    printf '%s\n' "$HERDR_BIN"
+    return 0
+  fi
+  if command -v herdr-app >/dev/null 2>&1; then
+    command -v herdr-app
+    return 0
+  fi
+  for candidate in \
+    "$HOME/.local/bin/herdr-app" \
+    "/Applications/Herdr.app/Contents/MacOS/herdr-app"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+HERDR_BIN="$(resolve_herdr_bin)" || {
+  echo "herdr-launch: herdr-app not found on PATH" >&2
+  exit 1
+}
+
+# Pass through CLI subcommands directly (ls, status, do, etc.)
+if [[ $# -gt 0 ]]; then
+  exec "$HERDR_BIN" "$@"
+fi
+
+# Launch (or raise) Herdr Desktop
+if ! "$HERDR_BIN" status >/dev/null 2>&1; then
+  "$HERDR_BIN" >/dev/null 2>&1 &
+  herdr_pid=$!
+  disown "$herdr_pid" 2>/dev/null || true
+
+  # Wait up to 15s for the Herdr window socket to become ready
+  for _ in $(seq 1 50); do
+    if "$HERDR_BIN" status >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.3
+  done
+else
+  "$HERDR_BIN" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+fi
+
+if ! "$HERDR_BIN" status >/dev/null 2>&1; then
+  exit 0
+fi
+
+# Open every worktree discovered via `ut list` across ~/Work/*/.utree
+herdr-sync-worktrees || true

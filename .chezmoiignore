@@ -3,6 +3,7 @@ LICENSE
 {{ if eq .chezmoi.os "darwin" }}
 .config/paru
 .config/paru/**
+.local/share/applications/herdr-app.desktop
 {{ end }}
 {{ if get . "omarchy" }}
 .config/alacritty
